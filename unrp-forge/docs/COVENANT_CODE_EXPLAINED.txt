@@ -15,15 +15,19 @@ ability/Specials17.java
   and still contains most of the ability.
 
 ability/CovenantRules.java
-  Tier thresholds and limits. The Court radii and law-count limits also appear
-  in Specials17's RADIUS and LAW_CAP arrays; keep them in sync.
+  Tier thresholds and every per-tier table, copied from the UnOrigin model's
+  CovenantMath: radius, law count, held/wielded branches, stat amount, footing,
+  freedom, sight and ability durations, and the tier each penalty opens at.
+  Specials17 reads these tables; it keeps no copy of its own.
 
 ability/CovenantTerritory.java
   Validates claim names and checks whether horizontal territory boundaries overlap.
 
 ability/CovenantParse.java
-  Turns supported English text into an action and a penalty. It recognises a
-  fixed grammar, not arbitrary instructions.
+  Turns a law sentence into one act (Viol, the model's fifteen) and up to three
+  penalties (Pen). lawPen only knows the model's fifteen penalties; pen keeps the
+  older clause vocabulary for Pacts and tribute. It recognises a fixed grammar,
+  not arbitrary instructions.
 
 ability/CovenantSpecificRules.java
   Defines signed-contract collection and home-report rules. These trigger actions
@@ -45,7 +49,9 @@ From a button to an effect
 3. UnrpCommands calls Specials17.submitWriting.
 4. finish checks the Court, tier, cost and limits, then stores a LawRec.
 5. AbilityEvents and tickCourt detect the action or entry.
-6. breach collects ordinary penalties. enforceSpecificRules handles the two
+6. breach collects every clause of a matching law through collect: timed
+   effects (footing, freedom, sight, whereabouts) or held collateral (stats,
+   ability, soul, held items, a night's memory). Unpaid clauses become debt. enforceSpecificRules handles the two
    automatic rules. deliverPendingReports retries books that could not be sent.
 
 The server validates every request. The forms only collect input.
@@ -129,8 +135,11 @@ supply potentials and roll settings. Myriam is in characters/custom.json.
 The definitions/ files in this ZIP are labelled excerpts: merge them into the
 full files rather than replacing those files with Covenant-only data.
 
-To add an ordinary prohibition, add its trigger to CovenantParse, detect it in
-AbilityEvents or tickCourt, call breach, and add its CovenantLawChoices button.
+To add an ordinary prohibition, add its Viol and keywords to CovenantParse,
+detect it in AbilityEvents or tickCourt, call breach, and add its
+CovenantLawChoices action. To add a penalty, add a Kind, its lawPen phrase, its
+tier in CovenantRules.penaltyTier, its effect in Specials17.collect and its
+CovenantLawChoices penalty.
 For an automatic rule, add a Kind/parser case, implement its effect, connect its
 entry/presence trigger, and add the CovenantSpecificScreen choice.
 For a new bar move, add its JSON entry and cv_ handler in Specials17, with level

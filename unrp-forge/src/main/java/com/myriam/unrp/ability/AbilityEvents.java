@@ -97,4 +97,27 @@ public class AbilityEvents {
         if (Specials2.onDeath(e)) return;
         if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) AbilityEngine.onDeath(p);
     }
+
+    /** Covenant: "No one may kill." once the death actually happens; footing and freedom end on death. */
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public void onDeathCovenant(net.minecraftforge.event.entity.living.LivingDeathEvent e) {
+        if (e.isCanceled()) return;
+        if (e.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer killer && killer != e.getEntity())
+            Specials17.onKill(killer);
+        if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) Specials17.onDeath(p);
+    }
+
+    /** Covenant: "No one may open a container." (the player's own inventory is not a container). */
+    @SubscribeEvent
+    public void onContainerOpen(net.minecraftforge.event.entity.player.PlayerContainerEvent.Open e) {
+        if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p && e.getContainer() != p.inventoryMenu)
+            Specials17.onOpenContainer(p);
+    }
+
+    /** Covenant: "No one may eat." */
+    @SubscribeEvent
+    public void onFinishEating(net.minecraftforge.event.entity.living.LivingEntityUseItemEvent.Finish e) {
+        if (e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p && e.getItem().isEdible())
+            Specials17.onEat(p);
+    }
 }

@@ -8,17 +8,19 @@ This guide describes the implemented Minecraft version. The author's full design
 
 ## Tier rules
 
-The normal project tier boundaries apply to the character's actual level:
+Tiers, ranges and law rules come from the UnOrigin model (`CovenantMath` in `modèle/UnOrigin-1.6.3.1`). The model reads the tier from `power_level` (25 / 50 / 70 / 90); the port writes `power_level` as level × 10, so the boundaries are levels 2.5 / 5.0 / 7.0 / 9.0.
 
-| Tier | Level | Court radius | Rules |
-| --- | --- | --- | --- |
-| Low | Below 2.0 | 10 m | Two laws; stat and movement penalties. Laws are publicly announced in chat. People already inside get three seconds to read a new law; later entrants are bound immediately. |
-| Mid | 2.0–3.4 | 30 m | Five laws. Pact, Fine Print and Endowment become available. A Pact needs real consideration. Stat collateral returns one hour after Court closure. |
-| Elite | 3.5–4.9 | 75 m | Unlimited laws. Foreclosure, Exile, Proxy and Appropriation; branch and sense penalties. Maximum five held branches; a branch from a higher-level victim returns after ten minutes. |
-| High | 5.0–5.9 | 150 m | Memory and soul penalties; permanent building Courts; signature/debt registry and soul summoning. Pact souls persist. More than ten held souls impose a visible self-signature and one randomly chosen daily law without immunity. **Indemnity has no timer from 5.0 onward.** |
-| God | 6.0+ | 500 m | Earlier tier restrictions are removed: no five-branch storage cap, no older collateral-return timers, no mandatory consideration for Pacts, no soul-count burden. Up to ten appropriated branches may be wielded simultaneously. |
+| Tier | Level | Court radius | Laws | Held branches | Wielded | New penalties | New moves |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | below 2.5 | 10 m | 2 | 0 | 0 | the five stats, footing, weapon, held item, whereabouts | Enact |
+| Mid | 2.5–4.9 | 24 m | 5 | 3 | 0 | freedom, ability (one branch) | Terms of Entry, Fine Print, Pact, Endowment, Arbitration |
+| Elite | 5.0–6.9 | 48 m | 8 | 3 | 1 | sight, soul | Foreclosure, Exile, Proxy, Appropriation, Escrow, Specific rules |
+| High | 7.0–8.9 | 72 m | 10 | 4 | 1 | a night's memory; the act "hold a named item" | sealed Courts, territory claims, soul summoning |
+| God | 9.0+ | 100 m | 12 | 5 | 2 | forfeit (the whole power) | Constitutions, Retroactive Law, Class Action, Sovereign Pact, Sovereign's Due, Jurisdiction, Writing on the Hand |
 
-God-tier restrictions that still apply: five Constitutions, a one-hour retroactive window confined to acts actually committed within the Court, one-week sight signatures, 24-hour jurisdiction, and one hour of Pact immunity after refusing a Sovereign Pact. Reaching God tier removes earlier return timers from collateral still held by that Sovereign.
+Kept from the author's design where the model has no equivalent: Indemnity has no timer from level 5.0; more than ten held souls between High and God impose a self-signature and one random daily law; the level-five signature registry.
+
+God-tier restrictions that still apply: five Constitutions, a one-hour retroactive window confined to acts actually committed within the Court, one-week sight signatures, 24-hour jurisdiction, and one hour of Pact immunity after refusing a Sovereign Pact. Collateral taken by a law always returns on its own, at every tier (see *What a law takes*).
 
 Durations use server ticks at 20 ticks/second: one hour = 72,000 ticks, one day = 24 hours, one week = seven days. These clocks persist through saves and advance while the server world runs; they are not Minecraft daylight cycles and do not advance while the server is stopped.
 
@@ -42,9 +44,9 @@ The mod does not interpret arbitrary English as new gameplay. To implement a pro
 
 ## Claiming territory
 
-At effective level **5.0+**, the Sovereign can claim a fixed area as a permanent Court. Activate Covenant, open Enact and click **Claim...**, or use `/unrp covenant claim Myriam Court` while standing at its centre. The command without a name opens the naming form.
+At effective level **7.0+** (High), the Sovereign can claim a fixed area as a permanent Court. Activate Covenant, open Enact and click **Claim...**, or use `/unrp covenant claim Myriam Court` while standing at its centre. The command without a name opens the naming form.
 
-The claim covers a horizontal radius of 150 blocks at High tier or 500 at God tier, across all heights in that dimension. Its boundary stays fixed after claiming. The personal Court's current laws and entry conditions are copied into it; later edits are independent. New laws target the claimed territory immediately after claiming it.
+The claim covers the Court radius of its tier — 72 blocks at High tier, 100 at God tier — across all heights in that dimension. Its boundary stays fixed after claiming. The personal Court's current laws and entry conditions are copied into it; later edits are independent. New laws target the claimed territory immediately after claiming it.
 
 | Command | Use |
 | --- | --- |
@@ -64,7 +66,7 @@ Assign the ability to an eligible OC with `/unrp giveability <player> covenant`.
 | Stance | Moves / behavior |
 | --- | --- |
 | Legislation | **Enact**: opens a click-to-create law form; choose an action and a penalty, then press Enact. Crouch to repeal the latest law. **Terms of Entry**: next message selects confiscated item categories; crouch at High+ to seal a persistent building Court. **Fine Print**: hide one law; crouch to reveal it. **Foreclosure**: collect unpaid collateral plus 25% interest, rounded up; crouch for **Exile** after three breaches. |
-| Contracts | **Pact**: offer a private agreement to the targeted signer, accepted/refused in chat; crouch at 5.0+ to summon a held soul. **Endowment**: lend a stat, branch or soul to an ally; crouch cycles collateral. Loans end on Court closure or the ally's breach. **Proxy**: transfer wounds to a signer until Court closure; crouch releases them. **Appropriation**: wield a stolen branch at its recorded original owner's strength, without granting unrelated moves or base-power passives. |
+| Contracts | **Pact**: offer a private agreement to the targeted signer, accepted/refused in chat; crouch at 7.0+ (High) to summon a held soul. **Endowment**: lend a stat, branch or soul to an ally; crouch cycles collateral. Loans end on Court closure or the ally's breach. **Proxy**: transfer wounds to a signer until Court closure; crouch releases them. **Appropriation**: wield a stolen branch at its recorded original owner's strength, without granting unrelated moves or base-power passives. |
 | Immunity | **Sovereign Immunity**: opt into/out of the user's own laws. **Indemnity**: cancel wounds and collect a breach from their author; six seconds below 5.0, permanent while the personal Court is active from 5.0, and press again to lift it. **Escrow**: cycle a protected stat; crouch cycles an available protected branch. **Arbitration**: suspend a debtor's ability until the debt is paid. |
 | Constitution — God | **Constitution**: enter a law, or an existing law's number, to make it permanent for signed people inside and outside the Court. **Retroactive Law**: enter a law applied to recorded acts from the preceding hour. **Total Forfeit**: write a law with a whole-ability penalty. **Class Action**: collect one outstanding penalty from each debtor, including known offline signers. |
 | Sovereignty — God | **Jurisdiction**: enter a registered territory name, or `here`, for a 24-hour autonomous Court. **Sovereign Pact**: offer a private agreement to a named person without a range restriction; known offline people receive it on reconnect. **Sovereign's Due**: set daily tribute. **Writing on the Hand**: send a private message to a marked signer at any distance; messages can wait for reconnect. |
@@ -76,31 +78,66 @@ Use your current configured ability keys; the bar follows Palladium's key mappin
 
 ## Writing laws and Pacts
 
-Activate Covenant with R, then press Enact. The law form opens: click the forbidden **Action**, choose its **Penalty**, then click **Enact**. Available penalties follow your tier. Nothing needs to be typed. A sentence preview shows the exact rule that will be sent to the server. Cancel/ESC also clears the pending law capture, so your next normal chat message is not accidentally treated as a law.
+Activate Covenant with R, then press Enact. The law form (**WRITE A LAW**) opens: click what is forbidden, then set up to three **Penalties**. Each penalty slot cycles through the penalties open at your tier: left click for the next choice, right click for the one before. **Enact (20 aura)** sends the exact sentence shown in the preview. Cancel/ESC also clears the pending law capture, so your next normal chat message is not accidentally treated as a law.
 
-`/unrp covenant law` with no text also opens this form. **Advanced...** switches to the existing command prompt. Written commands still work directly, for example:
+A law is one forbidden act and up to three penalty clauses, written exactly as the model writes it:
 
 ```text
-/unrp covenant law No one may run. Penalty: their Speed
+No one may run. Penalty: their Speed and their sight.
+No one may hold a weapon. Penalty: their weapon.
+No one may harm the Sovereign. Penalty: their Power, their freedom and their soul.
+```
+
+It costs 20 aura and counts **three seconds** after it is written. The same law cannot be written twice in one Court. Penalties that are not open at the Court's tier are dropped; a law left with no penalty is refused ("Every law needs a penalty.").
+
+### The fifteen acts
+
+| Act | Law | Breach when the signer… | Tier |
+| --- | --- | --- | --- |
+| Run | No one may run. | sprints | Low |
+| Jump | No one may jump. | jumps | Low |
+| Strike | No one may strike. | attacks anyone | Low |
+| Harm the Sovereign | No one may harm the Sovereign. | wounds this Court's Sovereign | Low |
+| Use a power | No one may use their power. | casts an ability | Low |
+| Break | No one may break a block. | breaks a block | Low |
+| Place | No one may place a block. | places a block | Low |
+| Hold a weapon | No one may hold a weapon. | holds a sword, axe, trident, bow or crossbow | Low |
+| Open a container | No one may open a container. | opens any container other than their own inventory | Low |
+| Kill | No one may kill. | kills a living creature | Low |
+| Leave | No one may leave the Court. | crosses out of the Court | Low |
+| Speak | No one may speak. | sends a chat message | Low |
+| Fly | No one may fly. | flies or glides | Low |
+| Eat | No one may eat. | finishes eating | Low |
+| Hold an item | No one may hold *item*. | holds that item in either hand; every stack of it is also confiscated | High |
+
+For **Hold an item**, hold the item to forbid in your main hand when you enact the law; its name is written into the law ("No one may hold Golden Apple.").
+
+### What a law takes
+
+| Penalty | Phrase | Tier | Effect |
+| --- | --- | --- | --- |
+| Power, Speed, Trick, Recovery, Defense | their Power … | Low | Lowers the stat: 1 point (Low–Elite) or 2 (High, God); the model's 0.5 / 0.8 / 1.2 / 1.6 / 2.0 rounded to the port's whole stats. At most 3 points of one stat, never below 1. Returns after one hour. |
+| Footing | their footing | Low | No sprint and no jump, with Slowness, for 10 / 15 / 20 / 25 / 30 s by tier. |
+| Weapon | their weapon | Low | A weapon (the one in hand first) goes to the Sovereign's holdings for one hour. |
+| Held item | what they hold | Low | The stack in hand goes to the Sovereign's holdings for one hour. |
+| Whereabouts | their whereabouts | Low | The Sovereign is told where the signer is, and the ledger shows it for ten minutes. |
+| Freedom | their freedom | Mid | Rooted in place (no movement or jump) for 5 / 8 / 10 / 12 s. |
+| Ability | their ability | Mid | One move is seized: 1 min (Mid), 5 min (Elite), 10 min (High), 1 h (God); half as long from a higher-level signer. Branch storage follows the held-branch cap. |
+| Sight | their sight | Elite | Blindness and Darkness for 10 / 15 / 20 s. |
+| Soul | their soul | Elite | The soul is held for one hour (−4 max health). Souls taken by a Pact at High tier are kept. |
+| Memory | a night's memory | High | The respawn point (bed) is taken for one hour, then given back: "Your bed is yours again." |
+| Forfeit | their whole power | God | The whole power is seized for one hour. |
+
+One collection per signer and law every five seconds. A clause that cannot be collected (no weapon, stat already at the floor, no bed…) is written on the signer's record as debt. Held items and a night's memory wait for their owner to be online before returning. **Return Collateral** gives a holding back early; **Spend Collateral** on a held item takes it out of the vault for the Sovereign instead.
+
+`/unrp covenant law` with no text also opens the form. **Advanced...** switches to the command prompt. Written commands still work directly, without first pressing Enact and without a 30-second deadline:
+
+```text
+/unrp covenant law No one may run. Penalty: their Speed and their sight.
 /unrp covenant terms Whoever enters gives up their weapons
 ```
 
-These commands also work directly, without first pressing Enact and without a 30-second deadline. They require active Covenant and retain the same aura costs, tier restrictions and law caps. God-tier writing commands are `constitution`, `retroactive`, `forfeit`, `tribute`, `jurisdiction`, `message` and `sovereign_pact`, each followed by its text. `/unrp covenant cancel` clears a pending chat capture.
-
-
-The advanced/legacy chat path for Enact, and the Terms/Pact/God-tier writing moves, can capture a chat message. Written inputs are parsed by explicit keywords, **not unrestricted natural-language reasoning**. Unrecognized laws or unavailable penalty types are rejected rather than silently invented.
-
-Examples:
-
-```text
-No one may run. Penalty: their Speed
-No jumping. Penalty: their Defense
-No attacking. Penalty: branch 2
-No flying. Penalty: hearing
-No abilities. Penalty: whole ability
-```
-
-Supported violations: sprint/run, jump, attack, use an ability, speak, fly, break blocks, place blocks, crouch, leave the Court. Supported penalty categories: the five stats, sprint/jump/walk, branches, sight/touch/hearing, memory, souls, and God-tier whole abilities.
+They require active Covenant and keep the same aura costs, tier restrictions and law caps. God-tier writing commands are `constitution`, `retroactive`, `forfeit`, `tribute`, `jurisdiction`, `message` and `sovereign_pact`, each followed by its text. `/unrp covenant cancel` clears a pending chat capture. Written laws are read by explicit keywords, **not unrestricted natural-language reasoning**; an unrecognised act or clause rejects the whole law. The law registry only accepts sentences exactly as the form writes them.
 
 `branch 2` identifies the second original move. Named clauses such as `branch fire` / `your fire branch` match a move's name. The stance/mode switch itself is not stolen as a branch.
 
@@ -200,7 +237,7 @@ The prototype's internal aura costs and cooldowns remain game balancing values. 
 
 The ability system now supports 32 indexed moves without overlapping press/release codes; Covenant uses 25 moves across six stances. The player-state decoder no longer truncates a large multi-power bar at 64 entries and misreads the remaining packet. The changed network protocol requires matching client/server builds.
 
-Automated checks cover tier boundaries, permanent Indemnity at 5.0, removed God-tier caps/burden, retroactive bounds, parsing, persistence, world-state isolation, branch access/passive isolation, move reachability and packet round trips. Visuals and multiplayer Court/contract interactions still require an in-game check.
+Automated checks cover the model's tier boundaries and tables, the fifteen acts and penalties, permanent Indemnity at 5.0, the God-tier soul burden removal, retroactive bounds, parsing, persistence, world-state isolation, branch access/passive isolation, move reachability and packet round trips. Visuals and multiplayer Court/contract interactions still require an in-game check.
 
 ## Dedicated pixel-art visuals
 
@@ -233,19 +270,19 @@ The visual redesign does not alter laws, penalties, range, collateral, acceptanc
 
 ## Simple law form
 
-[CovenantLawScreen.java](../src/main/java/com/myriam/unrp/client/CovenantLawScreen.java) provides the action/penalty buttons, tier-filtered options, pagination and create/cancel controls. [CovenantLawChoices.java](../src/main/java/com/myriam/unrp/ability/CovenantLawChoices.java) supplies fixed phrases that are tested against the actual server parser for every combination. The form sends the existing `unrp covenant law ...` command; server checks still enforce active Covenant, aura costs, law caps and eligible penalty types. Opening the form does not bypass those checks. This simplifies Enact; other contract/territory writing controls retain their current input flow.
+[CovenantLawScreen.java](../src/main/java/com/myriam/unrp/client/CovenantLawScreen.java) provides the act buttons, three penalty cycle buttons, tier-filtered options, pagination and create/cancel controls. [CovenantLawChoices.java](../src/main/java/com/myriam/unrp/ability/CovenantLawChoices.java) holds the model's act and penalty names and phrases; every act/penalty combination is tested against the actual server parser. The form sends the existing `unrp covenant law ...` command; server checks still enforce active Covenant, aura costs, law caps and eligible penalty types. Opening the form does not bypass those checks. This simplifies Enact; other contract/territory writing controls retain their current input flow.
 
 ### Other writing forms
 
 Activating Terms of Entry opens category toggles for weapons, armor, elytra, pearls and the whole inventory. Pact opens selectors for what you give and receive; aim at the intended recipient before activating a local Pact. Sovereign Pact includes an online recipient selector. The recipient still has to accept, and the server checks consideration and available collateral.
 
-Constitution and Retroactive Law use the action/penalty form. Total Forfeit fixes the penalty to the whole ability. Sovereign's Due selects a daily tribute; Jurisdiction selects `here` or a registered territory. Writing on the Hand provides a recipient selector and a message field. Click selectors to cycle their values. Advanced input remains available for offline recipients, promoting an existing law by number, or custom text. Cancel closes the form and clears pending writing.
+Constitution and Retroactive Law use the action/penalty form. Total Forfeit fixes the penalty to their whole power. Sovereign's Due selects a daily tribute; Jurisdiction selects `here` or a registered territory. Writing on the Hand provides a recipient selector and a message field. Click selectors to cycle their values. Advanced input remains available for offline recipients, promoting an existing law by number, or custom text. Cancel closes the form and clears pending writing.
 
 ### Court visual effects
 
 The ground seal has a fine segmented gold inlay and twelve registration marks. The actual Court boundary uses short gold strokes with signature markers; breached Courts switch to amber. Indemnity glyphs orbit the Sovereign. Law parchments float gently and fade between 18 and 24 blocks. Disable screen effects to stop the pulsing, orbit and floating animation. Delivered parchment overlays include a wax seal and a remaining display-time indicator. All effects use native textures and geometry; hidden laws remain filtered by the server.
 
-### Specific Court rules (Elite 3.5+)
+### Specific Court rules (Elite 5.0+)
 
 Open **Enact → Specific rules…** to choose a complete rule. They occupy normal law slots, appear on the Court's parchments and ledger, and support Fine Print, repeal, sealed Courts and Jurisdiction copies. They apply physically inside the Court, including when a God-tier signature remains valid elsewhere. They cannot become remote Constitutions or retroactive laws.
 

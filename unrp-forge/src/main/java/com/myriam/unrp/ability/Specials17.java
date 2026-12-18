@@ -60,10 +60,9 @@ public final class Specials17 {
             "cv_appropriate", "cv_immunity", "cv_indemnity", "cv_escrow", "cv_arbitrate", "cv_exile",
             "cv_constitution", "cv_retroactive", "cv_forfeit", "cv_class_action", "cv_sovereign_pact",
             "cv_due", "cv_jurisdiction", "cv_message", "cv_ledger", "cv_return", "cv_spend", "cv_summon");
-    private static final double[] RADIUS = {10, 30, 75, 150, 500};
-    private static final int[] LAW_CAP = {2, 5, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
     private static final String[] STAT = {"Power", "Defense", "Recovery", "Trick", "Speed"};
     private static final UUID SOUL_MOD = UUID.fromString("c0a1e7a2-7a11-4c0d-9e60-2d1b0a5e0c01");
+    private static final UUID ROOT_MOD = UUID.fromString("5c0e7a21-9b4d-4f3a-8c61-2d7e0b9a4f13");
     private static final String VAULT = "unrp_cv_vault";
 
     public static boolean handles(String s) {
@@ -128,14 +127,18 @@ public final class Specials17 {
         UUID holder; // beneficiary (Sovereign or ally)
         long until = Long.MAX_VALUE; // return deadline for the original owner
         boolean higher;
+        /** ITEM collateral: the taken stack as SNBT, and its display name. */
+        String item = "", itemName = "";
+        /** MEMORY collateral (a night's memory): the taken respawn point "dim|x|y|z|angle|forced". */
+        String bed = "";
 
         String label() {
             String s =
                 pen.label() + (pen.kind() == Kind.STAT && amt > 1 ? " ×" + amt : "") + " from " + fromName;
             if (pen.kind() == Kind.BRANCH && power != null)
                 s = "branch " + (move + 1) + " from " + power + " from " + fromName;
-            if (pen.kind() == Kind.MEMORY && !memo.isEmpty())
-                s += " (« " + memo + " »)";
+            if (pen.kind() == Kind.ITEM && itemName != null && !itemName.isEmpty())
+                s = itemName + " from " + fromName;
             return s;
         }
     }
@@ -150,6 +153,8 @@ public final class Specials17 {
         final Map<UUID, Long> signatures = new HashMap<>();
         final Map<UUID, Subject> subjects = new HashMap<>();
         final Map<UUID, List<String>> handMail = new HashMap<>();
+        /** Signers whose whereabouts were collected, with the tick until which they stay known. */
+        final Map<UUID, Long> whereabouts = new HashMap<>();
         final List<PactRec> pacts = new ArrayList<>();
         Pen tribute;
         long tributeAt;
@@ -198,6 +203,10 @@ public final class Specials17 {
     private static final Map<UUID, Pending> PENDING = new HashMap<>();
     private static final Map<UUID, Offer> OFFERS = new HashMap<>();
     private static final Map<UUID, UUID> ARB = new HashMap<>();
+    /** Footing taken: no sprint and no jump until the tick (CovenantEvents.HOBBLED). */
+    private static final Map<UUID, Long> HOBBLED = new HashMap<>();
+    /** Freedom taken: rooted in place until the tick (CovenantEvents.ROOTED). */
+    private static final Map<UUID, Long> ROOTED = new HashMap<>();
     private static final Map<UUID, String> LAST_CHAT = new HashMap<>();
     private static final Map<UUID, Long> CD = new HashMap<>();
     private static final List<Lease> LEASES = new ArrayList<>();
@@ -305,7 +314,7 @@ public final class Specials17 {
         c.center = p.position();
         c.ownerLevel = courtLevelOf(p);
         c.tier = tierOf(c.ownerLevel);
-        c.radius = RADIUS[c.tier];
+        c.radius = CovenantRules.radiusOfTier(c.tier);
         s.court = c;
         p.serverLevel().playSound(
             null, p.blockPosition(), SoundEvents.BELL_RESONATE, SoundSource.PLAYERS, 1f, 0.6f);
@@ -384,27 +393,55 @@ public final class Specials17 {
 
     // ------------------------------------------------------------------ penalties
     private static boolean allowed(int tier, Kind k) {
-        return switch (k) {
-            case STAT, MOVE -> true;
-            case BRANCH, SENSE -> tier >= 2;
-            case MEMORY, SOUL -> tier >= 3;
-            case ABILITY, NONE -> tier >= 4;
-            case LIFE -> false;
-        };
+        return CovenantRules.allowedAtTier(tier, k);
+    }
+
+    /** The model's weapon test (CovenantEvents.weapon): swords, axes, tridents, bows and crossbows. */
+    static boolean weapon(ItemStack stack) {
+        if (stack.isEmpty())
+            return false;
+        var item = stack.getItem();
+        return item instanceof SwordItem || item instanceof net.minecraft.world.item.AxeItem
+            || item instanceof net.minecraft.world.item.TridentItem
+            || item instanceof net.minecraft.world.item.ProjectileWeaponItem;
+    }
+
+    private static String itemId(ItemStack stack) {
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+
+    /** Like the model's takeable(): the mod's own items are never written into a law or taken. */
+    private static boolean takeable(ItemStack stack) {
+        return !stack.isEmpty() && !itemId(stack).startsWith("unrp:");
     }
 
     private static Coll makeColl(Court c, ServerPlayer v, Pen pen, boolean pact) {
-        Sov sv = sov(c.owner);
         Pen use = pen;
-        if (use.kind() == Kind.NONE || !allowed(c.tier, use.kind()))
+        if (use.kind() == Kind.NONE || !allowed(c.tier, use.kind()) || use.kind() == Kind.ITEM
+            || use.kind() == Kind.FOOTING || use.kind() == Kind.FREEDOM || use.kind() == Kind.WHEREABOUTS)
             return null;
         if (use.kind() == Kind.ABILITY && AbilityEngine.basePowerId(v) == null)
             return null;
+        int statAmount = 1;
         if (use.kind() == Kind.STAT) {
+            int stat = Integer.parseInt(use.key());
             int[] remaining = AbilityEngine.currentStats(v);
-            if (remaining == null || remaining[Integer.parseInt(use.key())] <= 1)
+            if (remaining == null || remaining[stat] <= 1)
                 return null;
+            if (!pact) {
+                // The model takes 0.5–2.0 per clause and never more than 3.0 in total from one stat.
+                int already = APPLIED.stream()
+                                  .filter(k -> k.from.equals(v.getUUID()) && k.pen.equals(pen))
+                                  .mapToInt(k -> k.amt)
+                                  .sum();
+                statAmount = Math.min(CovenantRules.statTake(c.tier),
+                    Math.min(CovenantRules.statFloor() - already, remaining[stat] - 1));
+                if (statAmount <= 0)
+                    return null;
+            }
         }
+        if (use.kind() == Kind.MEMORY && v.getRespawnPosition() == null)
+            return null; // a night's memory: there is no bed to take
         if (use.kind() == Kind.MOVE || use.kind() == Kind.SENSE || use.kind() == Kind.ABILITY) {
             Pen requested = use;
             if (APPLIED.stream().anyMatch(k -> k.from.equals(v.getUUID()) && k.pen.equals(requested)))
@@ -439,18 +476,18 @@ public final class Specials17 {
                         idx.add(i);
                 }
             }
-            if ((c.tier < 4 && held >= 5) || idx.isEmpty())
+            if (held >= CovenantRules.branchCapOfTier(c.tier) || idx.isEmpty())
                 return null;
-            else {
-                Coll k = base(c, v, use, pact);
-                k.power = AbilityEngine.basePowerId(v);
-                k.move = idx.get(v.getRandom().nextInt(idx.size()));
-                return k;
-            }
+            Coll k = base(c, v, use, pact);
+            k.power = AbilityEngine.basePowerId(v);
+            k.move = idx.get(v.getRandom().nextInt(idx.size()));
+            return k;
         }
         if (use.kind() == Kind.SENSE && use.key().isEmpty())
             use = new Pen(Kind.SENSE, "sight");
-        return base(c, v, use, pact);
+        Coll k = base(c, v, use, pact);
+        k.amt = statAmount;
+        return k;
     }
 
     private static Coll base(Court c, ServerPlayer v, Pen pen, boolean pact) {
@@ -471,8 +508,11 @@ public final class Specials17 {
             k.until = v.server.overworld().getGameTime() + 12_000;
         if (pen.kind() == Kind.ABILITY)
             k.power = AbilityEngine.basePowerId(v);
-        if (pen.kind() == Kind.MEMORY)
-            k.memo = LAST_CHAT.getOrDefault(v.getUUID(), "");
+        if (pen.kind() == Kind.MEMORY && v.getRespawnPosition() != null) {
+            var bed = v.getRespawnPosition();
+            k.bed = v.getRespawnDimension().location() + "|" + bed.getX() + "|" + bed.getY() + "|" + bed.getZ()
+                + "|" + v.getRespawnAngle() + "|" + v.isRespawnForced();
+        }
         return k;
     }
 
@@ -485,49 +525,225 @@ public final class Specials17 {
         return o == null ? 0 : levelOf(o);
     }
 
-    private static boolean collectUnit(Court c, ServerPlayer v, Pen pen, boolean pact, boolean announce) {
-        Sov sv = sov(c.owner);
-        Coll k = makeColl(c, v, pen, pact);
-        if (k == null)
-            return false;
-        APPLIED.add(k);
-        sv.stock.add(k);
-        DIRTY_PLAYERS.add(k.from);
-        DIRTY_PLAYERS.add(k.by);
-        if (k.pen.kind() == Kind.MEMORY) {
-            v.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 160, 0));
-            AbilityEngine.spendAura(v, (int) (AbilityEngine.aura(v) * 0.4));
-        }
-        ServerPlayer owner = v.server.getPlayerList().getPlayer(c.owner);
-        if (announce) {
-            bar(v, "§6Breach. Collected: " + k.pen.label());
-            if (owner != null)
-                bar(owner, "§6Collateral received: " + k.label());
-        }
-        if (k.pen.kind() == Kind.ABILITY)
-            AbilityEngine.allOff(v);
-        if (k.pen.kind() == Kind.BRANCH)
-            AbilityEngine.suspendBranch(v, k.power, k.move);
+    /** A law's collateral returns on its own (CovenantMath HOLD_TICKS and ABILITY_TICKS). */
+    private static long lawUntil(Coll k, int tier, long now) {
+        return switch (k.pen.kind()) {
+            case BRANCH -> now + CovenantRules.abilityTicks(tier, k.higher);
+            case ABILITY -> now + CovenantRules.abilityTicks(tier, false);
+            default -> now + CovenantRules.HOUR;
+        };
+    }
+
+    private static String phrase(Pen pen) {
+        var choice = CovenantLawChoices.of(pen);
+        return choice != null ? choice.clause() : pen.label();
+    }
+
+    private static void collectedFx(ServerPlayer v) {
         v.serverLevel().playSound(
             null, v.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8f, 0.6f);
         Vfx.glow(v.serverLevel(), Vfx.SPARKS, 0xF2C94C, v.position().add(0, 1, 0), new Vec3(0.4, 0.6, 0.4), 8,
             0.05);
-        return true;
+    }
+
+    /**
+     * Collects one penalty clause (CovenantEvents.collect). Footing, freedom, sight and whereabouts are
+     * timed effects; stats, abilities, souls, held items and a night's memory become held collateral.
+     * Returns the phrase of what was taken, or null when nothing could be taken.
+     */
+    private static String collect(Court c, ServerPlayer v, Pen pen, boolean pact) {
+        if (pen.kind() == Kind.NONE || !allowed(c.tier, pen.kind()))
+            return null;
+        long now = v.server.overworld().getGameTime();
+        String taken = null;
+        if (pen.kind() == Kind.FOOTING) {
+            int ticks = CovenantRules.footingTicks(c.tier);
+            HOBBLED.merge(v.getUUID(), now + ticks, Math::max);
+            v.setSprinting(false);
+            v.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 0, true, true, true));
+            taken = "their footing";
+        } else if (pen.kind() == Kind.FREEDOM) {
+            int ticks = CovenantRules.freedomTicks(c.tier);
+            if (ticks <= 0)
+                return null;
+            ROOTED.merge(v.getUUID(), now + ticks, Math::max);
+            rootAttr(v, true);
+            v.serverLevel().playSound(null, v.blockPosition(), SoundEvents.CHAIN_PLACE, SoundSource.PLAYERS, 1f, 0.6f);
+            taken = "their freedom";
+        } else if (pen.kind() == Kind.WHEREABOUTS) {
+            sov(c.owner).whereabouts.merge(v.getUUID(), now + CovenantRules.COORDS_TICKS, Math::max);
+            ServerPlayer owner = v.server.getPlayerList().getPlayer(c.owner);
+            if (owner != null)
+                owner.sendSystemMessage(Component.literal("§6" + v.getGameProfile().getName() + "'s whereabouts: §f"
+                    + v.serverLevel().dimension().location() + " " + v.blockPosition().toShortString()
+                    + " §7(known for 10 minutes; see your ledger)"));
+            taken = "their whereabouts";
+        } else if (pen.kind() == Kind.SENSE && !pact && (pen.key().isEmpty() || pen.key().equals("sight"))) {
+            int ticks = CovenantRules.sightTicks(c.tier);
+            if (ticks <= 0)
+                return null;
+            v.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, ticks, 0, true, false, true));
+            v.addEffect(new MobEffectInstance(MobEffects.DARKNESS, ticks, 0, true, false, true));
+            taken = "their sight";
+        } else if (pen.kind() == Kind.ITEM) {
+            Coll k = takeItem(c, v, pen, now);
+            if (k == null)
+                return null;
+            taken = k.itemName;
+        } else {
+            Coll k = makeColl(c, v, pen, pact);
+            if (k == null)
+                return null;
+            if (!pact)
+                k.until = Math.min(k.until, lawUntil(k, c.tier, now));
+            APPLIED.add(k);
+            sov(c.owner).stock.add(k);
+            DIRTY_PLAYERS.add(k.from);
+            DIRTY_PLAYERS.add(k.by);
+            if (k.pen.kind() == Kind.MEMORY) {
+                v.setRespawnPosition(Level.OVERWORLD, null, 0f, false, false);
+                v.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 160, 0));
+            }
+            if (k.pen.kind() == Kind.ABILITY)
+                AbilityEngine.allOff(v);
+            if (k.pen.kind() == Kind.BRANCH)
+                AbilityEngine.suspendBranch(v, k.power, k.move);
+            taken = k.pen.kind() == Kind.STAT && k.amt > 1 ? phrase(k.pen) + " ×" + k.amt : phrase(k.pen);
+        }
+        collectedFx(v);
+        return taken;
+    }
+
+    private static boolean collectUnit(Court c, ServerPlayer v, Pen pen, boolean pact, boolean announce) {
+        String taken = collect(c, v, pen, pact);
+        if (taken != null && announce) {
+            bar(v, "§6Collected: " + taken);
+            ServerPlayer owner = v.server.getPlayerList().getPlayer(c.owner);
+            if (owner != null)
+                bar(owner, "§6Collateral received: " + taken + " from " + v.getGameProfile().getName());
+        }
+        return taken != null;
+    }
+
+    /** Puts a taken stack in the Sovereign's holdings; it returns to its owner after one hour. */
+    private static Coll holdItem(Court c, ServerPlayer v, Pen pen, ItemStack stack, long now) {
+        Coll k = base(c, v, pen, false);
+        k.item = stack.save(new CompoundTag()).toString();
+        k.itemName = (stack.getCount() > 1 ? stack.getCount() + "× " : "") + stack.getHoverName().getString();
+        k.until = now + CovenantRules.HOUR;
+        APPLIED.add(k);
+        sov(c.owner).stock.add(k);
+        DIRTY_PLAYERS.add(k.by);
+        return k;
+    }
+
+    /** "Their weapon" takes a weapon (the one in hand first); "what they hold" takes the held stack. */
+    private static Coll takeItem(Court c, ServerPlayer v, Pen pen, long now) {
+        var inventory = v.getInventory();
+        boolean wantWeapon = pen.key().equals("weapon");
+        int slot = -1;
+        if (wantWeapon ? weapon(v.getMainHandItem()) : !v.getMainHandItem().isEmpty())
+            slot = inventory.selected;
+        else if (wantWeapon ? weapon(v.getOffhandItem()) : !v.getOffhandItem().isEmpty())
+            slot = 40; // offhand
+        else if (wantWeapon)
+            for (int i = 0; i < inventory.items.size() && slot < 0; i++)
+                if (weapon(inventory.items.get(i)))
+                    slot = i;
+        if (slot < 0 || !takeable(inventory.getItem(slot)))
+            return null;
+        ItemStack stack = inventory.getItem(slot).copy();
+        inventory.setItem(slot, ItemStack.EMPTY);
+        inventory.setChanged();
+        return holdItem(c, v, pen, stack, now);
+    }
+
+    /** A breach of "No one may hold X." also confiscates every stack of X (CovenantEvents.confiscate). */
+    private static int confiscate(Court c, ServerPlayer v, String id, long now) {
+        if (id == null)
+            return 0;
+        var inventory = v.getInventory();
+        int taken = 0;
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.isEmpty() || !takeable(stack) || !itemId(stack).equals(id))
+                continue;
+            holdItem(c, v, new Pen(Kind.ITEM, "held"), stack.copy(), now);
+            inventory.setItem(i, ItemStack.EMPTY);
+            taken += stack.getCount();
+        }
+        if (taken > 0)
+            inventory.setChanged();
+        return taken;
+    }
+
+    private static boolean holding(ServerPlayer v, String id) {
+        return id != null
+            && ((!v.getMainHandItem().isEmpty() && itemId(v.getMainHandItem()).equals(id))
+                || (!v.getOffhandItem().isEmpty() && itemId(v.getOffhandItem()).equals(id)));
+    }
+
+    /** Freedom: movement speed ×0 while rooted (CovenantEvents.rootAttr, "covenant_freedom"). */
+    private static void rootAttr(ServerPlayer v, boolean rooted) {
+        AttributeInstance speed = v.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed == null)
+            return;
+        speed.removeModifier(ROOT_MOD);
+        if (rooted)
+            speed.addTransientModifier(new AttributeModifier(
+                ROOT_MOD, "covenant_freedom", -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
+    }
+
+    /** Gives a held item or a night's memory back to its online owner. */
+    private static void restore(ServerPlayer owner, Coll k) {
+        if (k.pen.kind() == Kind.ITEM && !k.item.isEmpty())
+            giveItem(owner, k.item);
+        if (k.pen.kind() == Kind.MEMORY && !k.bed.isEmpty() && owner.getRespawnPosition() == null) {
+            String[] b = k.bed.split("\\|");
+            try {
+                var dimension = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                    new net.minecraft.resources.ResourceLocation(b[0]));
+                owner.setRespawnPosition(dimension,
+                    new net.minecraft.core.BlockPos(Integer.parseInt(b[1]), Integer.parseInt(b[2]),
+                        Integer.parseInt(b[3])),
+                    Float.parseFloat(b[4]), Boolean.parseBoolean(b[5]), false);
+                bar(owner, "§aYour bed is yours again.");
+            } catch (RuntimeException ignored) {
+                // A malformed saved respawn point is dropped rather than crashing the tick.
+            }
+        }
+    }
+
+    private static void giveItem(ServerPlayer player, String snbt) {
+        try {
+            ItemStack stack = ItemStack.of(net.minecraft.nbt.TagParser.parseTag(snbt));
+            if (!player.getInventory().add(stack))
+                player.drop(stack, false);
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException error) {
+            throw new IllegalStateException("Invalid Covenant held item", error);
+        }
     }
 
     /** A breach: each matching law collects collateral; any unpaid remainder becomes debt. */
     private static void breach(ServerPlayer v, Viol viol) {
-        breach(v, viol, null);
+        breach(v, viol, null, null);
     }
 
     private static void breach(ServerPlayer v, Viol viol, Court boundary) {
+        breach(v, viol, boundary, null);
+    }
+
+    /** {@code harmed} limits "No one may harm the Sovereign." to the Courts of the person who was hurt. */
+    private static void breach(ServerPlayer v, Viol viol, Court boundary, UUID harmed) {
         long now = v.server.overworld().getGameTime();
         for (Court c : allCourts()) {
             if (boundary != null && c != boundary)
                 continue;
+            if (viol == Viol.HARM && !c.owner.equals(harmed))
+                continue;
             if (!subject(c, v) && !(viol == Viol.LEAVE && c.inside.contains(v.getUUID())))
                 continue;
-            if (!c.constitutional
+            if (!c.constitutional && viol != Viol.HOLD
                 && (insideOf(c, v) || (viol == Viol.LEAVE && c.inside.contains(v.getUUID())))) {
                 String actionKey = v.getUUID() + ":" + viol;
                 if (now - c.lastRecorded.getOrDefault(actionKey, -20L) >= 20) {
@@ -544,22 +760,43 @@ public final class Specials17 {
                 if (law.law == null || law.law.viol() != viol || now < law.activeAt
                     || now < law.grace.getOrDefault(v.getUUID(), 0L))
                     continue;
+                if (viol == Viol.HOLD && !holding(v, law.law.item()))
+                    continue;
                 String key = c.owner + ":" + v.getUUID() + "#" + law.id;
                 if (now < COLLECTION_GATE.getOrDefault(key, 0L))
                     continue;
-                COLLECTION_GATE.put(key, now + 20);
-                collectBreach(c, v, law.law.pen(), now);
+                COLLECTION_GATE.put(key, now + CovenantRules.BREACH_GAP);
+                collectBreach(c, v, law.law, now);
             }
         }
     }
 
-    private static void collectBreach(Court c, ServerPlayer victim, Pen penalty, long now) {
-        boolean paid = collectUnit(c, victim, penalty, false, true);
+    private static String actLine(Law law) {
+        var action = CovenantLawChoices.of(law.viol());
+        return action == null ? "" : CovenantLawChoices.actLine(action, law.itemName());
+    }
+
+    /** Every clause is collected; each unpaid clause becomes debt (CovenantEvents.breach). */
+    private static void collectBreach(Court c, ServerPlayer victim, Law law, long now) {
+        List<String> taken = new ArrayList<>();
+        for (Pen penalty : law.pens()) {
+            String t = collect(c, victim, penalty, false);
+            if (t != null)
+                taken.add(t);
+            else // Debt is unpaid collateral, never an invented extra penalty on an already paid clause.
+                c.debt.computeIfAbsent(victim.getUUID(), k -> new ArrayList<>()).add(penalty);
+        }
+        if (law.viol() == Viol.HOLD && confiscate(c, victim, law.item(), now) > 0)
+            taken.add(law.itemName() == null || law.itemName().isBlank() ? "the forbidden item" : law.itemName());
         c.breaches.merge(victim.getUUID(), 1, Integer::sum);
         c.lastBreach.put(victim.getUUID(), now);
-        // Debt is unpaid collateral, never an invented extra penalty on an already paid clause.
-        if (!paid)
-            c.debt.computeIfAbsent(victim.getUUID(), k -> new ArrayList<>()).add(penalty);
+        String collected = taken.isEmpty() ? " It's on your record." : " " + CovenantLawChoices.join(taken) + ".";
+        bar(victim, "§6Breach: §f" + actLine(law) + collected);
+        victim.serverLevel().playSound(null, victim.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.PLAYERS,
+            0.8f, 1.5f);
+        ServerPlayer owner = victim.server.getPlayerList().getPlayer(c.owner);
+        if (owner != null && owner != victim)
+            bar(owner, "§6" + victim.getGameProfile().getName() + " is in breach:" + collected);
         revokeEndow(victim);
     }
 
@@ -597,13 +834,15 @@ public final class Specials17 {
     }
 
     public static void onJump(ServerPlayer p) {
-        for (Coll k : APPLIED) {
-            if (k.from.equals(p.getUUID()) && k.pen.kind() == Kind.MOVE && k.pen.key().equals("jump")) {
-                Vec3 m = p.getDeltaMovement();
-                p.setDeltaMovement(m.x, 0, m.z);
-                p.hurtMarked = true;
-                break;
-            }
+        // Footing and freedom both take the jump away while they last.
+        boolean grounded = HOBBLED.containsKey(p.getUUID()) || ROOTED.containsKey(p.getUUID());
+        for (Coll k : APPLIED)
+            if (k.from.equals(p.getUUID()) && k.pen.kind() == Kind.MOVE && k.pen.key().equals("jump"))
+                grounded = true;
+        if (grounded) {
+            Vec3 m = p.getDeltaMovement();
+            p.setDeltaMovement(m.x, 0, m.z);
+            p.hurtMarked = true;
         }
         breach(p, Viol.JUMP);
     }
@@ -614,6 +853,31 @@ public final class Specials17 {
 
     public static void onPlace(ServerPlayer p) {
         breach(p, Viol.PLACE);
+    }
+
+    /** "No one may kill." — a signer killed a living creature. */
+    public static void onKill(ServerPlayer killer) {
+        if (!SOV.isEmpty() || !SEALED.isEmpty())
+            breach(killer, Viol.KILL);
+    }
+
+    /** Footing and freedom end on death, like the model's death handler. */
+    public static void onDeath(ServerPlayer player) {
+        HOBBLED.remove(player.getUUID());
+        if (ROOTED.remove(player.getUUID()) != null)
+            rootAttr(player, false);
+    }
+
+    /** "No one may open a container." */
+    public static void onOpenContainer(ServerPlayer p) {
+        if (!SOV.isEmpty() || !SEALED.isEmpty())
+            breach(p, Viol.OPEN);
+    }
+
+    /** "No one may eat." */
+    public static void onEat(ServerPlayer p) {
+        if (!SOV.isEmpty() || !SEALED.isEmpty())
+            breach(p, Viol.EAT);
     }
 
     /** Chat captures laws, entry terms and Pacts; ordinary speech can also constitute a breach. */
@@ -691,7 +955,7 @@ public final class Specials17 {
             return false;
         if (what != Await.LAW && what != Await.TERMS && what != Await.PACT
             && levelOf(player) < CovenantRules.GOD) {
-            player.sendSystemMessage(Component.literal("§7This action requires God tier (6.0)."));
+            player.sendSystemMessage(Component.literal("§7This action requires God tier (" + CovenantRules.GOD + ")."));
             return false;
         }
         open(player); // Do not depend on the next server tick to establish the personal Court.
@@ -787,27 +1051,36 @@ public final class Specials17 {
                 if (court.constitutional && level < CovenantRules.GOD) return false;
                 Law parsed = CovenantLawChoices.supportedLaw(parts[3]);
                 var specific = CovenantSpecificRules.parse(parts[3]);
-                if ((parsed == null || !CovenantRules.allowed(level, parsed.pen().kind()))
-                        && (specific == null || level < CovenantRules.ELITE || court.constitutional)) {
+                if (specific != null && (level < CovenantRules.ELITE || court.constitutional))
+                    specific = null;
+                if (specific == null && parsed == null) {
                     bar(player, "§7Unsupported rule. Use the law choices or save it as a proposal.");
                     return false;
                 }
-                if (specific != null && court.laws.stream().anyMatch(other -> other != law && specific.equals(other.specific))) {
+                if (specific == null) {
+                    parsed = prepareLaw(player, parsed, court.constitutional ? 4 : CovenantRules.tier(level));
+                    if (parsed == null) return false;
+                    Law edited = parsed;
+                    if (court.laws.stream().anyMatch(other -> other != law && edited.equals(other.law))) {
+                        bar(player, "§7That law is already written.");
+                        return false;
+                    }
+                }
+                var rule = specific;
+                if (rule != null && court.laws.stream().anyMatch(other -> other != law && rule.equals(other.specific))) {
                     bar(player, "§7This specific rule is already enacted in this Court.");
                     return false;
                 }
                 if (!pay(player, 10)) return false;
-                law.text = parts[3];
+                law.text = specific == null ? lawText(parsed, parts[3]) : parts[3];
                 law.specific = specific;
                 law.law = specific == null ? parsed : null;
                 law.reports.clear();
                 law.grace.clear();
-                law.activeAt = player.server.overworld().getGameTime();
+                law.activeAt = player.server.overworld().getGameTime() + CovenantRules.GRACE_TICKS;
                 if (level < CovenantRules.MID) {
                     law.hidden = false;
-                    for (ServerPlayer person : player.server.getPlayerList().getPlayers())
-                        if (insideOf(court, person)) law.grace.put(person.getUUID(), law.activeAt + 60);
-                    announce(player, court, "§6Law #" + law.id + " amended: " + law.text);
+                    announce(player, court, "§6Law #" + law.id + " amended: " + law.text + " It counts in 3 seconds.");
                 }
             }
             default -> { return false; }
@@ -850,7 +1123,7 @@ public final class Specials17 {
 
     private static boolean mayClaim(ServerPlayer player) {
         if (!on(player) || AbilityEngine.disabled(player) || levelOf(player) < CovenantRules.HIGH) {
-            bar(player, "§7Claiming territory requires active Covenant at level 5.0 or higher.");
+            bar(player, "§7Claiming territory requires active Covenant at level " + CovenantRules.HIGH + " or higher.");
             return false;
         }
         return true;
@@ -994,52 +1267,58 @@ public final class Specials17 {
         switch (pending.what) {
             case LAW, RETROACTIVE, FORFEIT -> {
                 Law law = CovenantParse.law(text);
-                if (law == null || !allowed(court.tier, law.pen().kind())) {
-                    bar(p,
-                        "§7Unrecognized law or penalty unavailable at this level. Example: No running. "
-                            + "Penalty: Speed");
+                if (law == null) {
+                    bar(p, "§7Unrecognized law. Example: No one may run. Penalty: their Speed and their sight.");
                     return;
                 }
-                if (pending.what == Await.FORFEIT && law.pen().kind() != Kind.ABILITY) {
-                    bar(p, "§7Total Forfeit: use 'Penalty: whole ability'.");
+                law = prepareLaw(p, law, court.tier);
+                if (law == null)
+                    return;
+                if (pending.what == Await.FORFEIT && law.pens().stream().noneMatch(x -> x.kind() == Kind.ABILITY)) {
+                    bar(p, "§7Total Forfeit: use 'Penalty: their whole power'.");
                     return;
                 }
-                if (court.laws.size() >= LAW_CAP[court.tier]) {
+                if (pending.what == Await.RETROACTIVE && law.viol() == Viol.HOLD) {
+                    bar(p, "§7That law can't reach back. Nothing in your court kept a record of it.");
+                    return;
+                }
+                Law written = law;
+                if (court.laws.stream().anyMatch(l -> written.equals(l.law))) {
+                    bar(p, "§7That law is already written.");
+                    return;
+                }
+                if (court.laws.size() >= CovenantRules.lawCapOfTier(court.tier)) {
                     bar(p, "§7Law limit reached.");
                     return;
                 }
-                if (!pay(p, 10))
+                if (!pay(p, CovenantRules.LAW_AURA))
                     return;
                 LawRec lawRecord = new LawRec();
                 lawRecord.id = state.nextLaw++;
-                lawRecord.text = text.length() > 512 ? text.substring(0, 512) : text;
+                lawRecord.text = lawText(law, text);
                 lawRecord.law = law;
-                lawRecord.activeAt = now;
-                if (court.tier == 0)
-                    for (ServerPlayer person : p.server.getPlayerList().getPlayers()) {
-                        if (insideOf(court, person))
-                            lawRecord.grace.put(person.getUUID(), now + 60);
-                    }
+                lawRecord.activeAt = now + CovenantRules.GRACE_TICKS;
                 court.laws.add(lawRecord);
-                announce(p, court, "§6Law #" + lawRecord.id + " : §f" + lawRecord.text);
+                announce(p, court, "§6New law of the court #" + lawRecord.id + ": §f" + lawRecord.text
+                    + " §7It counts in 3 seconds.");
                 rebuildParchments(p, court);
                 if (pending.what == Await.RETROACTIVE) {
                     // Only actions recorded while physically inside this Court qualify.
                     for (Act act : new ArrayList<>(court.history)) {
-                        if (!CovenantRules.retroactiveEligible(now, act.at, true)
+                        if (act.violation == null || !CovenantRules.retroactiveEligible(now, act.at, true)
                             || act.violation != law.viol())
                             continue;
                         ServerPlayer person = p.server.getPlayerList().getPlayer(act.actor);
                         if (act.actor.equals(court.owner) && !state.bound)
                             continue;
                         if (person != null)
-                            collectBreach(court, person, law.pen(), now);
+                            collectBreach(court, person, law, now);
                         else {
-                            boolean paid = collectOffline(p.server, court, act.actor, law.pen());
                             court.breaches.merge(act.actor, 1, Integer::sum);
                             List<Pen> debt = court.debt.computeIfAbsent(act.actor, key -> new ArrayList<>());
-                            if (!paid)
-                                debt.add(law.pen());
+                            for (Pen penalty : law.pens())
+                                if (!collectOffline(p.server, court, act.actor, penalty))
+                                    debt.add(penalty);
                             revokeEndow(p.server, act.actor);
                         }
                     }
@@ -1082,19 +1361,22 @@ public final class Specials17 {
                     lawRecord.hidden = false;
                 } else {
                     Law law = CovenantParse.law(text);
-                    if (law == null || !allowed(4, law.pen().kind())) {
+                    if (law == null) {
                         bar(p, "§7Unrecognized Constitution.");
                         return;
                     }
+                    law = prepareLaw(p, law, 4);
+                    if (law == null)
+                        return;
                     lawRecord = new LawRec();
                     lawRecord.id = state.nextLaw++;
-                    lawRecord.text = text;
+                    lawRecord.text = lawText(law, text);
                     lawRecord.law = law;
-                    lawRecord.activeAt = now;
+                    lawRecord.activeAt = now + CovenantRules.GRACE_TICKS;
                 }
                 constitution.laws.add(lawRecord);
                 rebuildParchments(p, court);
-                announce(p, court, "§6Constitution engraved #" + lawRecord.id + " : " + text);
+                announce(p, court, "§6Engraved as a Constitution #" + lawRecord.id + ": " + lawRecord.text);
             }
             case TRIBUTE -> {
                 Pen penalty = CovenantParse.pen(text);
@@ -1131,6 +1413,49 @@ public final class Specials17 {
             case JURISDICTION -> jurisdiction(p, court, text);
         }
         saveState(p.server);
+    }
+
+    /**
+     * Applies the model's writing rules to a parsed law: the act must be open at this tier, penalties
+     * not yet open are dropped (CovenantMath.cleanPenalties), at least one must remain, and "No one may
+     * hold X." forbids the item the Sovereign holds in hand.
+     */
+    private static Law prepareLaw(ServerPlayer p, Law law, int tier) {
+        if (tier < CovenantRules.actTier(law.viol())) {
+            bar(p, "§7Forbidding a named item opens at High tier.");
+            return null;
+        }
+        List<Pen> pens = new ArrayList<>();
+        for (Pen pen : law.pens())
+            if (allowed(tier, pen.kind()) && !pens.contains(pen) && pens.size() < CovenantParse.PER_LAW)
+                pens.add(pen);
+        if (pens.isEmpty()) {
+            bar(p, "§7Every law needs a penalty.");
+            return null;
+        }
+        String item = null, itemName = null;
+        if (law.viol() == Viol.HOLD) {
+            ItemStack held = p.getMainHandItem();
+            if (held.isEmpty()) {
+                bar(p, "§7Hold the item you want to forbid.");
+                return null;
+            }
+            if (!takeable(held)) {
+                bar(p, "§7This item can't be written into a law.");
+                return null;
+            }
+            item = itemId(held);
+            itemName = held.getHoverName().getString();
+        }
+        return new Law(law.viol(), pens, item, itemName);
+    }
+
+    /** The law as the model writes it; a typed clause outside the form (e.g. "branch fire") keeps its text. */
+    private static String lawText(Law law, String typed) {
+        String line = CovenantLawChoices.text(law);
+        if (line != null)
+            return line;
+        return typed.length() > 512 ? typed.substring(0, 512) : typed;
     }
 
     private static void showPactParchment(ServerPlayer target, String from, String text) {
@@ -1773,6 +2098,13 @@ public final class Specials17 {
                         bar(p, "§7This collateral is reserved for a Pact.");
                         return false;
                     }
+                    if (collateral.pen.kind() == Kind.ITEM) { // "Take it out": the Sovereign keeps the item
+                        discardCollateral(p.server, collateral);
+                        giveItem(p, collateral.item);
+                        bar(p, "§6You take it out of the vault.");
+                        saveState(p.server);
+                        return true;
+                    }
                     // Spending consumes the held benefit, while the victim's return schedule remains intact.
                     returnCollateral(p.server, collateral);
                     var profile = ClaimData.get(p.server).profileOf(p.getUUID()).orElse(null);
@@ -1918,10 +2250,9 @@ public final class Specials17 {
         if (level < CovenantRules.GOD)
             return;
         for (Coll collateral : APPLIED)
-            if (collateral.by.equals(owner)) {
+            if (collateral.by.equals(owner)) { // the model keeps every return timer, even at God tier
                 collateral.tier = 4;
                 collateral.higher = false;
-                collateral.until = Long.MAX_VALUE;
             }
         Sov state = SOV.get(owner);
         if (state != null)
@@ -2046,6 +2377,17 @@ public final class Specials17 {
     }
 
     private static void returnCollateral(MinecraftServer server, Coll collateral) {
+        discardCollateral(server, collateral);
+        ServerPlayer victim = server.getPlayerList().getPlayer(collateral.from);
+        if (victim != null) {
+            restore(victim, collateral);
+            bar(victim, "§aCollateral returned: " + collateral.pen.label());
+        } else if (collateral.pen.kind() == Kind.ITEM && !collateral.item.isEmpty())
+            VAULT_ITEMS.add(new VaultEntry(collateral.court, collateral.by, collateral.from, collateral.item, true));
+    }
+
+    /** Removes collateral from every ledger without giving anything back. */
+    private static void discardCollateral(MinecraftServer server, Coll collateral) {
         DIRTY_PLAYERS.add(collateral.from);
         DIRTY_PLAYERS.add(collateral.by);
         if (collateral.holder != null)
@@ -2054,9 +2396,6 @@ public final class Specials17 {
         APPLIED.removeIf(c -> c.id.equals(collateral.id));
         for (Sov s : SOV.values()) s.stock.removeIf(c -> c.id.equals(collateral.id));
         for (List<Coll> list : ENDOW.values()) list.removeIf(c -> c.id.equals(collateral.id));
-        ServerPlayer victim = server.getPlayerList().getPlayer(collateral.from);
-        if (victim != null)
-            bar(victim, "§aCollateral returned: " + collateral.pen.label());
     }
 
     private static void ledger(ServerPlayer owner) {
@@ -2093,7 +2432,9 @@ public final class Specials17 {
             for (Court court : allCourts())
                 if (court.owner.equals(owner.getUUID()))
                     debt.addAll(court.debt.getOrDefault(id, List.of()));
-            String location = levelOf(owner) >= CovenantRules.GOD
+            boolean known = levelOf(owner) >= CovenantRules.GOD
+                || state.whereabouts.getOrDefault(id, 0L) > now;
+            String location = known
                 ? " · " + person.serverLevel().dimension().location() + " "
                     + person.blockPosition().toShortString()
                 : "";
@@ -2106,7 +2447,7 @@ public final class Specials17 {
                 + java.util.Arrays.toString(stats) + " · power " + AbilityEngine.basePowerId(person)
                 + " · collected "
                 + APPLIED.stream().filter(c -> c.from.equals(id)).map(Coll::label).toList()
-                + (levelOf(owner) >= 6 ? " · Pacts " + pactsOf(id) : "")));
+                + (levelOf(owner) >= CovenantRules.GOD ? " · Pacts " + pactsOf(id) : "")));
         }
         for (int i = 0; i < state.jurisdictions.size(); i++)
             owner.sendSystemMessage(
@@ -2311,11 +2652,20 @@ public final class Specials17 {
             if (sov.sealed != null)
                 SEALED.add(sov.sealed);
         }
-        for (Court court : allCourts())
+        for (Court court : allCourts()) {
+            // Laws saved before multi-penalty laws are re-read from their text; unreadable ones are dropped.
+            court.laws.removeIf(law -> {
+                if (law.specific != null || (law.law != null && law.law.pens() != null && law.law.viol() != null))
+                    return false;
+                law.law = CovenantParse.law(law.text == null ? "" : law.text);
+                return law.law == null || law.law.viol() == Viol.HOLD;
+            });
+            court.history.removeIf(act -> act.violation == null);
             for (LawRec law : court.laws) {
                 Sov owner = sov(court.owner);
                 owner.nextLaw = Math.max(owner.nextLaw, law.id + 1);
             }
+        }
         for (Coll collateral : APPLIED)
             if (collateral.holder != null && !collateral.holder.equals(collateral.by)) {
                 ENDOW.computeIfAbsent(collateral.holder, k -> new ArrayList<>()).add(collateral);
@@ -2349,6 +2699,8 @@ public final class Specials17 {
 
     private static void clearState() {
         SOV.clear();
+        HOBBLED.clear();
+        ROOTED.clear();
         SEALED.clear();
         APPLIED.clear();
         ENDOW.clear();
@@ -2490,7 +2842,7 @@ public final class Specials17 {
                     continue;
                 boolean visible =
                     courts.stream().anyMatch(c -> c.owner.equals(sovereign.getUUID()) && subject(c, person));
-                visible |= levelOf(sovereign) >= 6 && signed(sovereign.getUUID(), person.getUUID(), now);
+                visible |= levelOf(sovereign) >= CovenantRules.GOD && signed(sovereign.getUUID(), person.getUUID(), now);
                 if (!visible)
                     continue;
                 int debt = courts.stream()
@@ -2551,6 +2903,12 @@ public final class Specials17 {
         Subject person = sov(court.owner).subjects.get(id);
         if (person == null || !allowed(court.tier, penalty.kind()) || penalty.kind() == Kind.NONE
             || penalty.kind() == Kind.LIFE)
+            return false;
+        // Effects, held items and a respawn point need the person in the world; they stay owed.
+        if (switch (penalty.kind()) {
+                case FOOTING, FREEDOM, SENSE, ITEM, WHEREABOUTS, MEMORY -> true;
+                default -> false;
+            })
             return false;
         Sov escrow = SOV.get(id);
         if (penalty.kind() == Kind.STAT
@@ -2752,12 +3110,33 @@ public final class Specials17 {
             for (Court court : allCourts()) court.history.removeIf(a -> a.at < now - CovenantRules.HOUR);
             saveState(server);
         }
+        // footing and freedom (CovenantEvents.HOBBLED / ROOTED)
+        HOBBLED.entrySet().removeIf(e -> {
+            ServerPlayer v = server.getPlayerList().getPlayer(e.getKey());
+            if (v != null && now < e.getValue())
+                v.setSprinting(false);
+            return now >= e.getValue();
+        });
+        ROOTED.entrySet().removeIf(e -> {
+            if (now < e.getValue())
+                return false;
+            ServerPlayer v = server.getPlayerList().getPlayer(e.getKey());
+            if (v != null)
+                rootAttr(v, false);
+            return true;
+        });
+        for (Sov state : SOV.values()) state.whereabouts.values().removeIf(until -> until <= now);
         // expired collateral
         Iterator<Coll> it = APPLIED.iterator();
         while (it.hasNext()) {
             Coll k = it.next();
             if (now < k.until)
                 continue;
+            ServerPlayer back = server.getPlayerList().getPlayer(k.from);
+            if (back == null && (k.pen.kind() == Kind.ITEM || k.pen.kind() == Kind.MEMORY))
+                continue; // held until its owner is in the world to receive it
+            if (back != null)
+                restore(back, k);
             it.remove();
             dropLease(server, k.id);
             for (Sov state : SOV.values()) state.stock.removeIf(x -> x.id.equals(k.id));
@@ -2784,10 +3163,10 @@ public final class Specials17 {
     private static void enactSpecificRule(
         ServerPlayer owner, Court court, CovenantSpecificRules.Rule rule, long now) {
         if (court.tier < 2) {
-            bar(owner, "§7Specific Court rules unlock at Elite tier (3.5).");
+            bar(owner, "§7Specific Court rules unlock at Elite tier (" + CovenantRules.ELITE + ").");
             return;
         }
-        if (court.laws.size() >= LAW_CAP[court.tier]) {
+        if (court.laws.size() >= CovenantRules.lawCapOfTier(court.tier)) {
             bar(owner, "§7Law limit reached.");
             return;
         }
@@ -2855,7 +3234,7 @@ public final class Specials17 {
             if (c.follow) {
                 c.center = owner.position();
                 c.dim = owner.serverLevel().dimension().location().toString();
-                c.radius = RADIUS[c.tier];
+                c.radius = CovenantRules.radiusOfTier(c.tier);
             }
         }
         ServerLevel lv = server.getLevel(courtDimension(c));
@@ -2914,8 +3293,12 @@ public final class Specials17 {
                 }
                 if (v.isSprinting())
                     breach(v, Viol.SPRINT);
-                if (v.isShiftKeyDown())
-                    breach(v, Viol.SNEAK);
+                if (now % 5 == 0) {
+                    if (weapon(v.getMainHandItem()) || weapon(v.getOffhandItem()))
+                        breach(v, Viol.ARMED);
+                    if (!v.getMainHandItem().isEmpty() || !v.getOffhandItem().isEmpty())
+                        breach(v, Viol.HOLD);
+                }
                 if (v.isFallFlying() || v.getAbilities().flying || Pal.soaring(v))
                     breach(v, Viol.FLY);
                 if (now % 10 == 0 && v.serverLevel() == lv)
@@ -2969,9 +3352,7 @@ public final class Specials17 {
                 shown.add("§e#" + l.id + " §f" + l.text);
         v.sendSystemMessage(Component.literal("§6You entered a Court: you have signed the Covenant."));
         for (String s : shown) v.sendSystemMessage(Component.literal(s));
-        if (c.tier == 0)
-            bar(v,
-                "§7Laws are active; people already inside receive three seconds before a new law applies.");
+        bar(v, "§7Laws bind whoever has signed. Penalties are collected on the spot.");
     }
 
     private static void moveParchments(ServerLevel lv, ServerPlayer owner, Court c) {
@@ -3084,8 +3465,11 @@ public final class Specials17 {
         if (SOV.isEmpty())
             return;
         // an attack by a signer can breach an attack prohibition
-        if (e.getSource().getEntity() instanceof ServerPlayer by && by != e.getEntity())
+        if (e.getSource().getEntity() instanceof ServerPlayer by && by != e.getEntity()) {
             breach(by, Viol.ATTACK);
+            if (e.getEntity() instanceof ServerPlayer harmed)
+                breach(by, Viol.HARM, null, harmed.getUUID());
+        }
         if (!(e.getEntity() instanceof ServerPlayer p))
             return;
         Sov s = SOV.get(p.getUUID());
@@ -3095,8 +3479,8 @@ public final class Specials17 {
         if (on(p) && now < s.indemUntil) { // Indemnity: void the wound and charge its attacker with a breach
             e.setCanceled(true);
             if (e.getSource().getEntity() instanceof ServerPlayer by && s.court != null && by != p) {
-                collectBreach(
-                    s.court, by, new Pen(Kind.STAT, String.valueOf(by.getRandom().nextInt(5))), now);
+                collectBreach(s.court, by,
+                    new Law(Viol.HARM, List.of(new Pen(Kind.STAT, String.valueOf(by.getRandom().nextInt(5))))), now);
             }
             return;
         }

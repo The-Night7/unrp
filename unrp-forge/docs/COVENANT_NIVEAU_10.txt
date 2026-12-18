@@ -1,0 +1,73 @@
+COVENANT AU NIVEAU 10
+=====================
+
+Au niveau 10, mon power_level vaut 100 (niveau x 10), donc la capacité est GOD (le seuil est 90).
+J'ai accès à tout Covenant, avec les limites maximales du modèle.
+
+
+MA COUR
+-------
+- Ma Cour fait 100 blocs de rayon.
+- Je peux écrire jusqu'à 12 lois, chacune avec 1 acte et jusqu'à 3 pénalités (20 d'aura par loi).
+- J'ai 20 sièges. Chaque membre assis me donne +2 % de force, jusqu'à +20 % avec 10 membres.
+- Je peux sceller 4 sites de 100 blocs de rayon : des Cours fixes où mes lois s'appliquent
+  même quand je ne suis pas là.
+- Je peux transformer la terre de mon groupe en Cour.
+- Quiconque a signé reste marqué une semaine, à n'importe quelle distance.
+
+
+MES LOIS
+--------
+- J'ai les 15 actes, y compris « No one may hold <objet> » (je tiens l'objet en main quand
+  j'écris la loi).
+- J'ai les 15 pénalités, y compris Forfeit (« their whole power ») : je prends le pouvoir entier.
+- À mon tier, ce que je prends dure :
+    stats .......... -2.0 par clause (3.0 max par stat), pendant 1 h
+    Footing ........ 30 s
+    Freedom ........ 12 s
+    Sight .......... 20 s
+    capacité saisie  1 h
+    âme et lit ..... 1 h
+    Whereabouts .... 10 min
+- Constitutions : je peux graver 5 lois permanentes en or sur mon corps, elles s'appliquent partout.
+- Retroactive Law : une nouvelle loi punit ce qui a été fait dans ma Cour pendant l'heure d'avant.
+- Fine Print : je peux cacher une loi.
+
+
+CE QUE JE PEUX FAIRE AUX SIGNATAIRES
+------------------------------------
+- Foreclosure : je prends toute la dette d'un coup, +25 %. En Class Action (accroupi),
+  je le fais sur tous les débiteurs de toutes mes Cours.
+- Exile : à partir de 3 infractions, je l'expulse pendant 1 h.
+- Arbitration : je coupe son pouvoir jusqu'à ce qu'il paie.
+- Proxy : la moitié de mes blessures va sur lui.
+- Pardon : j'efface sa dette.
+- Write on hand : j'écris 60 lettres en or sur sa main, à n'importe quelle distance.
+- Inspect.
+- Je sais où sont tous mes signataires.
+
+
+CE QUE JE DÉTIENS
+-----------------
+- Je peux détenir 5 capacités et en manier 2 en même temps (Appropriation, 1 min chacune).
+- Je peux garder jusqu'à 32 âmes et les appeler à moi.
+- Mon vault a 54 emplacements pour les objets confisqués.
+- Je peux rendre, prêter, manier ou effacer ce que je détiens, et mettre mes propres stats
+  ou capacités en Escrow pour qu'on ne puisse pas me les voler.
+
+
+LE RESTE
+--------
+- Pacts : je peux prendre une stat (deux fois ce qu'une loi prend), une capacité, l'objet tenu
+  ou l'âme. En échange, je donne une de mes prises, un siège ou 10 minutes hors de mes lois.
+- Terms of Entry : je décide de ce que chacun cède en signant.
+- Sovereign's Due : chaque jour, chaque signataire me paie un tribut (0.2 d'une stat ou une
+  nuit de mémoire).
+- Indemnity : 6 s, 25 d'aura, 45 s de recharge.
+
+
+À SAVOIR
+--------
+Le tier ne débloque pas tout seul Indemnity, Pact et Foreclosure : il faut aussi les débloquer
+dans l'arbre (unlock_s2, unlock_s3, unlock_s4). Leurs variantes (Proxy, Appropriation, Exile,
+Class Action) suivent ces débloquages.

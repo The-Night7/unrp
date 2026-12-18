@@ -106,18 +106,18 @@ class CovenantPersistenceTest {
                 .isEmpty());
     }
     @Test
-    void reachingGodTierRemovesEarlierCollateralReturnTimers() {
+    void reachingGodTierKeepsTheModelsCollateralReturnTimers() {
         String old = fixture("BRANCH", "", false)
                          .replace("\"until\":9223372036854775807", "\"until\":12000")
                          .replace("\"tier\":4", "\"tier\":2");
         Specials17.restoreJson(old);
-        Specials17.upgradeCollateral(UUID.fromString(OWNER), 6.0);
+        Specials17.upgradeCollateral(UUID.fromString(OWNER), CovenantRules.GOD);
         var collateral = JsonParser.parseString(Specials17.snapshotJson())
                              .getAsJsonObject()
                              .getAsJsonArray("applied")
                              .get(0)
                              .getAsJsonObject();
-        assertEquals(Long.MAX_VALUE, collateral.get("until").getAsLong());
+        assertEquals(12000, collateral.get("until").getAsLong());
         assertEquals(4, collateral.get("tier").getAsInt());
     }
     @Test

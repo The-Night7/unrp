@@ -149,7 +149,7 @@ public final class CovenantRegistryScreen extends Screen {
         JsonObject law = currentLaw();
         button("Save edit (10 aura)", left + 10, editor + 54, part, () -> mutate("edit " + draft), law != null);
         button(law != null && law.get("hidden").getAsBoolean() ? "Reveal" : "Hide", left + 14 + part, editor + 54, part,
-                () -> mutate("visibility"), law != null && level >= 2 && !currentCourt().get("constitution").getAsBoolean());
+                () -> mutate("visibility"), law != null && level >= com.myriam.unrp.ability.CovenantRules.MID && !currentCourt().get("constitution").getAsBoolean());
         button("Delete...", left + 18 + part * 2, editor + 54, part, () -> minecraft.setScreen(new ConfirmScreen(answer -> {
             if (answer) {
                 if (showingProposals) send("discard_proposal " + selected);

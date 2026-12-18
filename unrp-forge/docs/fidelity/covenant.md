@@ -1,17 +1,18 @@
 # Covenant — implementation comparison
 
-Authoritative design: [COVENANT_SPEC.md](../COVENANT_SPEC.md). Controls, code and practical mappings: [COVENANT.md](../COVENANT.md).
+Authoritative design: [COVENANT_SPEC.md](../COVENANT_SPEC.md); laws, tiers and ranges follow the UnOrigin model (`CovenantMath`, `modèle/UnOrigin-1.6.3.1`). Controls, code and practical mappings: [COVENANT.md](../COVENANT.md).
 
 | Requirement | Implementation |
 | --- | --- |
-| Tier progression and Court range | Standard Low/Mid/Elite/High/God boundaries, 10/30/75/150/500 m. |
-| Enact, Terms, Fine Print, Foreclosure, Exile | Structured English chat laws; entry confiscation; one hidden law; unpaid collateral plus 25%; exile after three breaches. |
+| Tier progression and Court range | Model boundaries at levels 2.5 / 5.0 / 7.0 / 9.0 (power_level 25/50/70/90); 10/24/48/72/100 m; 2/5/8/10/12 laws. |
+| Laws | The model's fifteen acts and fifteen penalties, up to three penalties per law, 20 aura, three-second grace, one collection per signer and law every five seconds; timed footing/freedom/sight, ten-minute whereabouts, one-hour stat/soul/item/bed collateral, tiered ability seizure. Stat amounts are rounded to whole points. |
+| Enact, Terms, Fine Print, Foreclosure, Exile | Model law sentences (form or typed); entry confiscation; one hidden law; unpaid collateral plus 25%; exile after three breaches. |
 | Pact, Endowment, Proxy, Appropriation | Persistent accepted transfers; revocable loans; wound forwarding; indexed branch access using the source's recorded stats, without unrelated power passives. |
 | Sovereign Immunity, Indemnity, Escrow, Arbitration | Voluntary self-binding; six-second Indemnity below 5.0 and untimed coverage from 5.0; protected stat/branch; debt-linked suspension. |
 | Level-five passive and souls | Private signature/debt markers and registry; permanent Pact souls and cross-dimension summoning of their online owners. |
 | High-level permanent building Court | World-saved stationary Court continues while its owner is absent. |
 | High-level soul burden | More than ten held souls, including loaned souls, causes a self-signature and daily self-law below God tier. |
-| God-tier removal of old limits | No old storage cap, collateral timers or soul burden; unilateral `nothing` consideration is allowed; wield cap is ten branches. Existing held collateral is upgraded on reaching God. |
+| God tier | No soul burden; unilateral `nothing` consideration is allowed. Following the model, law collateral keeps its return timers and the caps stay tiered (5 held branches, 2 wielded). |
 | Jurisdiction and sight signatures | Persistent 24-hour districts; line-of-sight seal recognition creates week-long global signatures. |
 | Constitutions | Five maximum; permanent signed-person enforcement, author-only repeal, gold body runes with full readable text. |
 | Retroactive Law | Court-local recorded actions from the last hour; outside actions are not included. |
