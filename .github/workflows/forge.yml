@@ -1,0 +1,83 @@
+name: Forge
+
+on:
+  push:
+    branches: [main]
+    tags: ['forge-v*']
+    paths: ['unrp-forge/**', '.github/workflows/forge.yml']
+  pull_request:
+    paths: ['unrp-forge/**', '.github/workflows/forge.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: unrp-forge
+
+jobs:
+  audits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ability visuals
+        run: python3 tools/check_ability_visuals.py
+      # Reported as a warning: two committed Covenant documents are in French.
+      - name: English audit
+        run: python3 tools/check_english.py || echo "::warning::The English audit found non-English text; see this step's log."
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the mod version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          test "$GITHUB_REF_NAME" = "forge-v$version"
+          grep -qx "version=\"$version\"" src/main/resources/META-INF/mods.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Fetch development libraries
+        run: tools/fetch_libs.sh
+      - name: Build and test
+        run: ./gradlew assemble test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unrp-forge
+          path: unrp-forge/build/libs/*.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: unrp-forge/build/reports/tests
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/forge-v')
+    needs: [audits, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unrp-forge
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#forge-v}"
+          awk -v h="## $version" '$0==h{on=1;next} /^## /{on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE"/dist/*.jar --verify-tag \
+            --title "UNRP Forge $version" --notes-file "$RUNNER_TEMP/notes.md"

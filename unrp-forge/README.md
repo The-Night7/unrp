@@ -9,7 +9,7 @@ Use Java 17, Python 3 and the checked-in Gradle wrapper. Put the development dep
 ./gradlew runClient
 ```
 
-The mod JAR is written to `build/libs/unrp-0.1.0.jar`. The first build needs network access; later builds can use `--offline` once dependencies are cached.
+The mod JAR is written to `build/libs/unrp-1.0.0.jar`. The first build needs network access; later builds can use `--offline` once dependencies are cached.
 
 In game, **H** opens the hub and **R** toggles your power. Open Controls to check your move bindings; other mods may use the same keys. `/unrp menu` opens character selection and `/unrp whoami` shows your current profile.
 

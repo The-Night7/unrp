@@ -70,7 +70,7 @@ Minecraft and Forge integration tags remain in `data/minecraft/` and `data/forge
 
 ## Generated JAR
 
-The Forge JAR is generated under [unrp-forge/build/libs/](../build/libs/) relative to the repository root. The current file is [unrp-0.1.0.jar](../build/libs/unrp-0.1.0.jar). Its `<mod_id>-<mod_version>.jar` filename is configured in [gradle.properties](../gradle.properties).
+The Forge JAR is generated under [unrp-forge/build/libs/](../build/libs/) relative to the repository root. The current file is [unrp-1.0.0.jar](../build/libs/unrp-1.0.0.jar). Its `<mod_id>-<mod_version>.jar` filename is configured in [gradle.properties](../gradle.properties).
 
 From `unrp-forge/`, run:
 
